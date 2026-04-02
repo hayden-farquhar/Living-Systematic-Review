@@ -1,0 +1,37 @@
+# Environment and secrets
+.env
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Pipeline outputs (regenerated each run) — keep directory structure
+data/search_results/*
+data/screened/*
+data/extracted/*
+data/synthesis/*
+!data/**/.gitkeep
+
+# Study-specific files (not part of the public repo)
+# These belong in the manuscript project, not the tool repo
+manuscript/
+submissions/
+PROGRESS.md
+data/cochrane_reference/
+data/protocol.json
+project-4-living-systematic-review.md
+CLAUDE.md
+
+# Active config (users create their own from template)
+configs/review_config.yaml
+
+# Claude Code
+.claude/
+
+# OS
+.DS_Store

@@ -1,0 +1,208 @@
+name: Living Systematic Review Update
+
+on:
+  schedule:
+    # Run on the 1st of each month at 06:00 UTC
+    - cron: '0 6 1 * *'
+  workflow_dispatch:
+    # Allow manual triggering from the Actions tab
+    inputs:
+      reason:
+        description: 'Reason for manual run'
+        required: false
+        default: 'Manual trigger'
+
+permissions:
+  contents: write
+  issues: write
+
+env:
+  PYTHON_VERSION: '3.12'
+
+jobs:
+  living-update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -e ".[dev]"
+
+      - name: Record previous state
+        id: previous
+        run: |
+          if [ -f data/synthesis/meta_analysis_result.json ]; then
+            echo "has_previous=true" >> $GITHUB_OUTPUT
+            echo "previous_k=$(python -c "import json; d=json.load(open('data/synthesis/meta_analysis_result.json')); print(d.get('n_studies', 0))")" >> $GITHUB_OUTPUT
+            echo "previous_rr=$(python -c "import json; d=json.load(open('data/synthesis/meta_analysis_result.json')); print(f'{d.get(\"pooled_effect\", 0):.3f}')")" >> $GITHUB_OUTPUT
+          else
+            echo "has_previous=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Run living update pipeline
+        env:
+          NCBI_API_KEY: ${{ secrets.NCBI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          python -c "
+          import asyncio
+          import json
+          import logging
+          from datetime import date, datetime, timezone
+          from pathlib import Path
+
+          from src.models import StudyExtraction
+          from src.search.pubmed_client import PubMedClient
+          from src.search.query_builder import build_statin_sepsis_query
+          from src.screen.abstract_screener import AbstractScreener
+          from src.extract.pico_extractor import PICOExtractor
+          from src.synthesise.meta_analysis import prepare_effects, run_meta_analysis, leave_one_out
+          from src.synthesise.forest_plot import forest_plot, funnel_plot
+          from src.synthesise.living_report import generate_report
+
+          logging.basicConfig(level=logging.INFO)
+
+          async def run_update():
+              # Stage 1: Search
+              client = PubMedClient()
+              query = build_statin_sepsis_query()
+              articles = await client.search_and_fetch(query)
+              print(f'Search: {len(articles)} articles found')
+
+              # Stage 2: Screen
+              screener = AbstractScreener()
+              results = screener.screen_batch(articles)
+              from src.models import ScreeningDecision
+              included_pmids = {r.pmid for r in results if r.decision in (ScreeningDecision.INCLUDE, ScreeningDecision.UNCERTAIN)}
+              included_articles = [a for a in articles if a.pmid in included_pmids]
+              print(f'Screening: {len(included_articles)} included')
+
+              # Stage 3: Extract
+              extractor = PICOExtractor()
+              articles_with_text = []
+              for a in included_articles:
+                  ft = None
+                  if a.pmc_id:
+                      ft = await client.fetch_full_text(a.pmc_id)
+                  articles_with_text.append((a, ft))
+
+              extractions = extractor.extract_batch(articles_with_text)
+
+              # Stage 4: Synthesise
+              effects = prepare_effects(extractions)
+              result = run_meta_analysis(effects)
+              loo = leave_one_out(effects)
+
+              # Generate outputs
+              forest_plot(effects, result, save_path='manuscript/figures/forest_plot.png')
+              funnel_plot(effects, result, save_path='manuscript/figures/funnel_plot.png')
+              generate_report(extractions, result, leave_one_out_results=loo,
+                  cost_summary={'screening': screener.get_cost_summary(), 'extraction': extractor.get_cost_summary()},
+                  save_path='data/synthesis/living_report.html')
+
+              # Save results
+              Path('data/extracted/extractions.json').write_text(
+                  json.dumps([e.model_dump() for e in extractions], indent=2, default=str))
+              Path('data/synthesis/meta_analysis_result.json').write_text(
+                  json.dumps(result.model_dump(), indent=2, default=str))
+
+              # Save update log entry
+              log_entry = {
+                  'timestamp': datetime.now(timezone.utc).isoformat(),
+                  'n_searched': len(articles),
+                  'n_included': len(included_articles),
+                  'n_extracted': len(extractions),
+                  'n_in_meta_analysis': result.n_studies,
+                  'pooled_rr': result.pooled_effect,
+                  'ci_lower': result.pooled_effect_lower,
+                  'ci_upper': result.pooled_effect_upper,
+                  'i_squared': result.i_squared,
+                  'screening_cost': screener.get_cost_summary()['total_cost_usd'],
+                  'extraction_cost': extractor.get_cost_summary()['total_cost_usd'],
+                  'included_pmids': sorted(included_pmids),
+              }
+              log_path = Path('data/synthesis/update_log.jsonl')
+              with open(log_path, 'a') as f:
+                  f.write(json.dumps(log_entry) + '\n')
+
+              print(f'Meta-analysis: RR={result.pooled_effect:.3f} ({result.pooled_effect_lower:.3f}-{result.pooled_effect_upper:.3f}), k={result.n_studies}')
+
+          asyncio.run(run_update())
+          "
+
+      - name: Check for changes
+        id: changes
+        run: |
+          # Compare current vs previous
+          CURRENT_K=$(python -c "import json; d=json.load(open('data/synthesis/meta_analysis_result.json')); print(d.get('n_studies', 0))")
+          CURRENT_RR=$(python -c "import json; d=json.load(open('data/synthesis/meta_analysis_result.json')); print(f'{d.get(\"pooled_effect\", 0):.3f}')")
+
+          echo "current_k=$CURRENT_K" >> $GITHUB_OUTPUT
+          echo "current_rr=$CURRENT_RR" >> $GITHUB_OUTPUT
+
+          if [ "${{ steps.previous.outputs.has_previous }}" = "true" ]; then
+            PREV_K=${{ steps.previous.outputs.previous_k }}
+            if [ "$CURRENT_K" != "$PREV_K" ]; then
+              echo "new_studies=true" >> $GITHUB_OUTPUT
+              echo "Studies changed: $PREV_K → $CURRENT_K"
+            else
+              echo "new_studies=false" >> $GITHUB_OUTPUT
+              echo "No new studies detected"
+            fi
+          else
+            echo "new_studies=true" >> $GITHUB_OUTPUT
+            echo "First run — no previous state"
+          fi
+
+      - name: Commit updated results
+        run: |
+          git config user.name "Living Review Bot"
+          git config user.email "living-review-bot@users.noreply.github.com"
+          git add data/synthesis/ data/extracted/ data/screened/ manuscript/figures/
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            DATE=$(date -u +%Y-%m-%d)
+            git commit -m "Living update: $DATE — k=${{ steps.changes.outputs.current_k }}, RR=${{ steps.changes.outputs.current_rr }}"
+            git push
+          fi
+
+      - name: Open issue if new studies found
+        if: steps.changes.outputs.new_studies == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const currentK = '${{ steps.changes.outputs.current_k }}';
+            const currentRR = '${{ steps.changes.outputs.current_rr }}';
+            const previousK = '${{ steps.previous.outputs.previous_k }}' || 'N/A';
+            const previousRR = '${{ steps.previous.outputs.previous_rr }}' || 'N/A';
+            const date = new Date().toISOString().split('T')[0];
+
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `Living update ${date}: Evidence base changed (k=${previousK}→${currentK})`,
+              body: `## Living Systematic Review Update\n\n` +
+                `**Date:** ${date}\n\n` +
+                `### Changes detected\n\n` +
+                `| Metric | Previous | Current |\n` +
+                `|--------|----------|---------|\n` +
+                `| Studies in meta-analysis | ${previousK} | ${currentK} |\n` +
+                `| Pooled RR | ${previousRR} | ${currentRR} |\n\n` +
+                `### Action required\n\n` +
+                `- [ ] Review newly included studies\n` +
+                `- [ ] Verify extraction accuracy for new studies\n` +
+                `- [ ] Check if conclusion has changed\n` +
+                `- [ ] Update manuscript if needed\n\n` +
+                `*This issue was automatically generated by the living review pipeline.*`,
+              labels: ['living-update']
+            });
