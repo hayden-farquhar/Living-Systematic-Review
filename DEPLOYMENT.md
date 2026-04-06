@@ -21,7 +21,7 @@ Estimated cost per monthly cycle: **~US$1.70** (dominated by screening API calls
 ### 1. Fork and clone
 
 ```bash
-git clone https://github.com/YOUR-USERNAME/living-systematic-review.git
+git clone https://github.com/hayden-farquhar/living-systematic-review.git
 cd living-systematic-review
 ```
 

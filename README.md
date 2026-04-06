@@ -2,7 +2,7 @@
 
 An open-source, LLM-automated pipeline for continuously updated systematic reviews. Searches PubMed, screens abstracts, extracts structured data, runs meta-analyses, and generates evidence reports — automatically, on a monthly schedule, for under $2/cycle.
 
-**Paper:** [A Living Systematic Review Engine: LLM-Automated Evidence Surveillance Validated Against a Published Meta-Analysis of Statins for Sepsis](#) (forthcoming)
+**Paper:** A Living Systematic Review Engine: LLM-Automated Evidence Surveillance Validated Against a Published Meta-Analysis of Statins for Sepsis (forthcoming)
 
 ## How It Works
 
@@ -23,7 +23,7 @@ PubMed Search  →  LLM Screening  →  LLM Extraction  →  Meta-Analysis  → 
 ### 1. Clone and install
 
 ```bash
-git clone https://github.com/YOUR-USERNAME/living-systematic-review.git
+git clone https://github.com/hayden-farquhar/living-systematic-review.git
 cd living-systematic-review
 python -m venv .venv && source .venv/bin/activate
 pip install -e .
@@ -142,5 +142,5 @@ If you use this pipeline in your research, please cite:
 ```
 Farquhar H. A Living Systematic Review Engine: LLM-Automated Evidence
 Surveillance Validated Against a Published Meta-Analysis of Statins for
-Sepsis. [Journal]. 2026.
+Sepsis. 2026. Manuscript under consideration at a peer-reviewed journal.
 ```

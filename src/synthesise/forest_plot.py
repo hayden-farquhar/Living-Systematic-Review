@@ -124,27 +124,27 @@ def forest_plot(
     ax.text(1.03, header_y, "RR [95% CI]", ha="left", va="center",
             fontsize=9, fontweight="bold", transform=ax.get_yaxis_transform())
 
-    # Heterogeneity annotation
-    het_text = (
-        f"Heterogeneity: I² = {result.i_squared:.1f}%, "
-        f"τ² = {result.tau_squared:.4f}, "
-        f"Q = {result.cochran_q:.2f} (p = {result.cochran_q_p:.3f})"
-    )
-    ax.text(0.5, -0.08, het_text, ha="center", va="top", fontsize=8,
-            transform=ax.transAxes, style="italic")
-
     # Axis labels
-    ax.set_xlabel("Risk Ratio (log scale)", fontsize=10)
+    ax.set_xlabel("Risk Ratio (log scale)", fontsize=10, labelpad=10)
     ax.set_xscale("log")
     ax.set_xlim(0.1, 10)
     ax.set_xticks([0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0])
     ax.get_xaxis().set_major_formatter(plt.ScalarFormatter())
 
-    # Favours labels
-    ax.text(0.3, -0.04, "← Favours statin", ha="center", va="top",
+    # Favours labels (below x-axis label)
+    ax.text(0.3, -0.12, "← Favours statin", ha="center", va="top",
             fontsize=8, transform=ax.transAxes, color="gray")
-    ax.text(0.7, -0.04, "Favours control →", ha="center", va="top",
+    ax.text(0.7, -0.12, "Favours control →", ha="center", va="top",
             fontsize=8, transform=ax.transAxes, color="gray")
+
+    # Heterogeneity annotation (below favours labels)
+    het_text = (
+        f"Heterogeneity: I² = {result.i_squared:.1f}%, "
+        f"τ² = {result.tau_squared:.4f}, "
+        f"Q = {result.cochran_q:.2f} (p = {result.cochran_q_p:.3f})"
+    )
+    ax.text(0.5, -0.18, het_text, ha="center", va="top", fontsize=8,
+            transform=ax.transAxes, style="italic")
 
     # Clean up
     ax.set_ylim(y_pooled - 1.5, n + 1)
@@ -152,7 +152,6 @@ def forest_plot(
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
     ax.spines["left"].set_visible(False)
-    ax.set_title(title, fontsize=12, fontweight="bold", pad=15)
 
     plt.tight_layout()
 
@@ -203,7 +202,7 @@ def funnel_plot(
     # Labels
     ax.set_xlabel("ln(Risk Ratio)", fontsize=10)
     ax.set_ylabel("Standard Error", fontsize=10)
-    ax.set_title("Funnel Plot", fontsize=12, fontweight="bold")
+    # Title removed — provided in manuscript figure legend per journal requirements
     ax.invert_yaxis()
 
     # Egger's test annotation
